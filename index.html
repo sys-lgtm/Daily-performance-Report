@@ -162,7 +162,7 @@ const cellText = v => v == null ? '' : String(v).trim().replace(/^#N\/A$/,'');
 
 function makeDefs(){
   const n = head.map(norm);
-  const found = PRESET.map(([label, al]) => ({label, idx: n.findIndex(h => al.includes(h))})).filter(d => d.idx >= 0);
+  const found = PRESET.map(([label, al]) => ({label, idx: n.findIndex(h => al.includes(h))})).filter(d => d.idx >= 0 || d.label === 'Unique TC');
   return found.length >= 3 ? found : head.map((h,i) => ({label: h || ('Column '+(i+1)), idx: i}));
 }
 function branchIdx(){
@@ -196,14 +196,14 @@ function draw(title, list, cols, kind){
   const lab = k => kind !== 'SO' && defs[k].label === 'Name of SO' ? 'Name of '+kind : defs[k].label;
   const hdr = ['S.No', ...cols.map(lab)];
   const nameK = defs.findIndex(d => d.label === 'Name of SO');
-  const cell = (k,v) => k === nameK ? String(v).replace(SUB, '') : SUM.includes(defs[k].label) && v !== '' && !isNaN(String(v).replace(/,/g,'')) ? fmtNum(+String(v).replace(/,/g,'')) : v;
+  const cell = (k,v) => v == null ? '' : k === nameK ? String(v).replace(SUB, '') : SUM.includes(defs[k].label) && v !== '' && !isNaN(String(v).replace(/,/g,'')) ? fmtNum(+String(v).replace(/,/g,'')) : v;
   const data = list.map((r,n) => [String(n+1), ...cols.map(k => cell(k, r[defs[k].idx]))]);
   // Red rules: late check-in, short working time, short shop face time. All three on one row: whole row red.
   const RULES = {'First Check-in': m => m > 11*60, 'Working Time': m => m < 8*60, 'Shop Face Time': m => m < 3*60};
   const bad = list.map(r => cols.map(k => { const f = RULES[defs[k].label], m = mins(r[defs[k].idx]); return !!(f && m != null && f(m)); }));
   const allBad = list.map(r => Object.keys(RULES).every(L => { const k = defs.findIndex(d => d.label === L); const m = k < 0 ? null : mins(r[defs[k].idx]); return m != null && RULES[L](m); }));
   const hasTot = list.length > 1 && cols.some(k => SUM.includes(defs[k].label));
-  if (hasTot) data.push(['', ...cols.map((k,j) => j === 0 ? 'Total' : SUM.includes(defs[k].label) ? fmtNum(list.reduce((a,r) => a + (parseFloat(String(r[defs[k].idx]).replace(/,/g,'')) || 0), 0)) : '')]);
+  if (hasTot) data.push(['', ...cols.map((k,j) => j === 0 ? 'Total' : SUM.includes(defs[k].label) && defs[k].idx >= 0 ? fmtNum(list.reduce((a,r) => a + (parseFloat(String(r[defs[k].idx]).replace(/,/g,'')) || 0), 0)) : '')]);
   const meas = (t,f) => { x.font = f; return x.measureText(t).width; };
   const w = hdr.map((h,j) => Math.max(meas(h,bold), ...data.map(r => meas(r[j], bold))) + 22);
   const tw = w.reduce((a,b) => a+b, 0), minW = meas(title, 'bold 20px '+F) + 40;
