@@ -132,6 +132,7 @@ const SB = 'https://idldwilrbhkacucraxpk.supabase.co/rest/v1/rpc/', SBKEY = 'sb_
 const store = {get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const rpc = (fn, body) => fetch(SB+fn, {method:'POST', cache:'no-store', headers:{apikey:SBKEY, 'Content-Type':'application/json'}, body: JSON.stringify(body||{})}).then(r => { if (!r.ok) throw new Error('HTTP '+r.status); return r.json(); });
 
+let asmBranch = store.get('asmBranch') || 'ALL';
 let head = [], rows = [], defs = [], desigIdx = -1, dates = [], cur = null, sheetDays = null, sheetUrl = null;
 const norm = t => String(t).toLowerCase().replace(/[^a-z0-9()&-]+/g,' ').trim();
 const iso = d => d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -261,16 +262,28 @@ function render(){
   const ord = b => { const base = BRANCHES.findIndex(x => b === x || b.startsWith(x+' ')); return base < 0 ? 99 : base + (b.length > BRANCHES[base].length ? .5 : 0); };
   [['SO', 'SO report'], ['ASM', 'ASM report'], ['BM', 'BM report']].forEach(([kind, heading]) => {
     const groups = new Map();
-    rows.filter(r => kindOf(r) === kind).sort((a, c) => kind === 'ASM' ? ord(key(a)) - ord(key(c)) || key(a).localeCompare(key(c)) : 0).forEach(r => { const b = kind === 'ASM' ? 'ALL INDIA' : key(r); if (!groups.has(b)) groups.set(b, []); groups.get(b).push(r); });
+    const baseB = r => (r[bi] || 'No branch').toUpperCase().trim();
+    let kindRows = rows.filter(r => kindOf(r) === kind);
+    let asmSel = null;
+    if (kind === 'ASM' && kindRows.length) {
+      const opts = [...new Set(kindRows.map(baseB))].sort((a,c) => ord(a)-ord(c) || a.localeCompare(c));
+      if (asmBranch !== 'ALL' && !opts.includes(asmBranch)) asmBranch = 'ALL';
+      asmSel = document.createElement('select'); asmSel.setAttribute('aria-label', 'ASM branch filter'); asmSel.style.cssText = 'justify-self:center;grid-column:1/-1;min-width:220px';
+      [['ALL', 'All India (sab branch)'], ...opts.map(o => [o, o])].forEach(([v, t]) => { const o = document.createElement('option'); o.value = v; o.textContent = t; asmSel.appendChild(o); });
+      asmSel.value = asmBranch;
+      asmSel.addEventListener('change', () => { asmBranch = asmSel.value; store.set('asmBranch', asmBranch); render(); });
+      if (asmBranch !== 'ALL') kindRows = kindRows.filter(r => baseB(r) === asmBranch);
+    }
+    kindRows.sort((a, c) => kind === 'ASM' ? ord(key(a)) - ord(key(c)) || key(a).localeCompare(key(c)) : 0).forEach(r => { const b = kind === 'ASM' ? (asmBranch === 'ALL' ? 'ALL INDIA' : asmBranch) : key(r); if (!groups.has(b)) groups.set(b, []); groups.get(b).push(r); });
     if (!groups.size) return;
-    const h2 = document.createElement('h2'); h2.className = 'sec'; h2.textContent = heading; grid.appendChild(h2);
+    const h2 = document.createElement('h2'); h2.className = 'sec'; h2.textContent = heading; grid.appendChild(h2); if (asmSel) grid.appendChild(asmSel);
     [...groups.keys()].sort((a,c) => ord(a)-ord(c) || a.localeCompare(c)).forEach(b => {
-      const title = kind === 'ASM' ? fmtDate(cur)+'  ALL INDIA ASM' : fmtDate(cur)+'  '+b+(kind !== 'SO' ? '  ('+kind+')' : '');
+      const title = kind === 'ASM' ? fmtDate(cur)+'  '+b+' ASM' : fmtDate(cur)+'  '+b+(kind !== 'SO' ? '  ('+kind+')' : '');
       const canvas = draw(title, groups.get(b), cols, kind);
       const card = document.createElement('div'); card.className = 'card';
       const img = document.createElement('img'); img.src = canvas.toDataURL('image/png'); img.alt = title;
       const bar = document.createElement('div'); bar.className = 'bar';
-      const name = document.createElement('b'); name.textContent = (kind === 'ASM' ? 'ALL INDIA ASM' : b+(kind !== 'SO' ? ' '+kind : ''))+' ('+groups.get(b).length+')';
+      const name = document.createElement('b'); name.textContent = (kind === 'ASM' ? b+' ASM' : b+(kind !== 'SO' ? ' '+kind : ''))+' ('+groups.get(b).length+')';
       const msg = document.createElement('div'); msg.className = 'msg';
       const say = (t, k) => { msg.textContent = t; msg.className = 'msg '+(k||''); };
       const fname = title.replace(/[^\w-]+/g,'_')+'.png';
