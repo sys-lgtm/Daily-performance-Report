@@ -192,7 +192,7 @@ function setupControls(){
 }
 const selCols = () => [...document.querySelectorAll('#cols input:checked')].map(c => +c.value);
 
-// Report image. Big type (readable on a phone held at arm's length), wrapped headers, HH:MM times,
+// Report image. Big type (readable on a phone held at arm's length), wrapped headers, HH:MM:SS times,
 // drawn at 2x and split into pages of PAGE rows so WhatsApp's resize never makes the text tiny.
 const PAGE = 25;
 function draw(title, list, cols, kind, o){
@@ -207,7 +207,7 @@ function draw(title, list, cols, kind, o){
   if (kind === 'ALL' && desigIdx >= 0) { const ni = cs.findIndex(c => c.label === 'Name of SO'); cs.splice(ni + 1, 0, {label: 'Designation', idx: desigIdx}); }
   const lab = c => c.label !== 'Name of SO' ? c.label : kind === 'ALL' ? 'Name' : kind !== 'SO' ? 'Name of '+kind : c.label;
   const TIME = ['Attendance Time','First Check-in','Last Check-out','Shop Face Time','Working Time'];
-  const hhmm = v => { const m = String(v).match(/^\s*(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap]\.?m\.?)?\s*$/i); return m ? m[1].padStart(2,'0')+':'+m[2]+(m[3] ? ' '+m[3].toUpperCase() : '') : String(v); };
+  const hhmm = v => { const m = String(v).match(/^\s*(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap]\.?m\.?)?\s*$/i); return m ? m[1].padStart(2,'0')+':'+m[2]+':'+(m[3] || '00')+(m[4] ? ' '+m[4].toUpperCase() : '') : String(v); };
   const val = (c, r) => { const v = c.idx >= 0 ? r[c.idx] : null; if (v == null || v === '') return ''; if (c.label === 'Name of SO') return String(v).replace(SUB, ''); if (TIME.includes(c.label)) return hhmm(v); const n = String(v).replace(/,/g,''); return SUM.includes(c.label) && !isNaN(n) ? fmtNum(+n) : String(v); };
   const RULES = {'First Check-in': m => m > 11*60, 'Working Time': m => m < 8*60, 'Shop Face Time': m => m < 3*60};
   const isBad = (c, r) => { const f = RULES[c.label], m = c.idx >= 0 ? mins(r[c.idx]) : null; return !!(f && m != null && f(m)); };
@@ -267,7 +267,7 @@ function draw(title, list, cols, kind, o){
   const ly = y + legendH/2;
   x.textAlign = 'left'; x.font = fFoot;
   let lx = pad + 20;
-  [['#ffd6dc', 'Check-in after 11:00 / Working < 8:00 / Face time < 3:00'], ['#ffb3b3', 'All three in one row']].forEach(([col, t]) => { x.fillStyle = col; rr(lx, ly-11, 22, 22, 5); x.fill(); x.fillStyle = '#4b5568'; x.font = fFoot; x.fillText(t, lx + 32, ly + 1); lx += 32 + meas(t, fFoot) + 36; });
+  [['#ffd6dc', 'Check-in after 11:00:00 / Working < 08:00:00 / Face time < 03:00:00'], ['#ffb3b3', 'All three in one row']].forEach(([col, t]) => { x.fillStyle = col; rr(lx, ly-11, 22, 22, 5); x.fill(); x.fillStyle = '#4b5568'; x.font = fFoot; x.fillText(t, lx + 32, ly + 1); lx += 32 + meas(t, fFoot) + 36; });
   x.textAlign = 'right'; x.fillStyle = '#8a94a8'; x.font = fFoot; x.fillText('Hosper daily report', pad + TW - 20, ly + 1);
   x.restore();
   return c;
