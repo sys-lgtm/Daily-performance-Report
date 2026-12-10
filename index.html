@@ -112,17 +112,20 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
 const $ = id => document.getElementById(id);
 const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const PRESET = [
+  ['State', ['state']],
+  ['Zone', ['zone']],
   ['Name of SO', ['so name','name of so','sales officer']],
   ['TC', ['tc']],
+  ['Unique TC', ['unique tc','uniq tc','unique tc count','u tc']],
   ['PC', ['pc']],
   ['Total Secondary', ['total secondary value','total secondary']],
-  ['Secondary (Modular)', ['secondary (modular) value','secondary modular value','secondary (modular)']],
+  ['Attendance Time', ['attendance time']],
   ['First Check-in', ['first check-in time','first checkin time','first check-in']],
   ['Last Check-out', ['last check-out time','last checkout time','last check-out']],
   ['Shop Face Time', ['shop face time']],
   ['Working Time', ['total working time','working time']]
 ];
-const SUM = ['TC','PC','Total Secondary','Secondary (Modular)'];
+const SUM = ['TC','Unique TC','PC','Total Secondary'];
 const BRANCHES = ['UP EAST','UP WEST','WEST BENGAL','BIHAR','JHARKHAND','RAJASTHAN','DELHI','HARYANA','CHHATISGRAH','J&K'];
 const SUB = /^\s*(UPA|UPM)\b[\s\-_:.)(]*/i;
 const SB = 'https://idldwilrbhkacucraxpk.supabase.co/rest/v1/rpc/', SBKEY = 'sb_publishable_6YcEmSu6ETpQduRMj0UALQ_UYI8OIC8';
@@ -139,7 +142,7 @@ const fmtNum = n => Math.round(n).toLocaleString('en-IN');
 const toBlob = c => new Promise(r => c.toBlob(r, 'image/png'));
 const t0 = new Date(), YDAY = iso(new Date(t0.getFullYear(), t0.getMonth(), t0.getDate() - 1));
 const MOBILE = matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-const isBM = r => desigIdx >= 0 && /^(bm|branch manager)$/i.test(String(r[desigIdx]).trim());
+const kindOf = r => { const d = desigIdx >= 0 ? String(r[desigIdx]).trim() : ''; return /^(bm|branch manager)$/i.test(d) ? 'BM' : /^asm\b/i.test(d) ? 'ASM' : 'SO'; };
 
 function parseDate(v, md){
   v = String(v || '').trim();
@@ -173,24 +176,24 @@ function setupControls(){
   const bsel = $('branchCol'); bsel.innerHTML = '';
   head.forEach((h,i) => { const o = document.createElement('option'); o.value = i; o.textContent = h || ('Column '+(i+1)); bsel.appendChild(o); });
   bsel.value = branchIdx();
-  const saved = store.get('cols2'), bi = +bsel.value, box = $('cols'); box.innerHTML = '';
+  const saved = store.get('cols3'), bi = +bsel.value, box = $('cols'); box.innerHTML = '';
   defs.forEach((d,k) => {
     if (d.idx === bi) return;
     const l = document.createElement('label');
     const c = document.createElement('input'); c.type = 'checkbox'; c.value = k;
     c.checked = saved ? saved.includes(d.label) : true;
-    c.addEventListener('change', () => { store.set('cols2', selCols().map(j => defs[j].label)); render(); });
+    c.addEventListener('change', () => { store.set('cols3', selCols().map(j => defs[j].label)); render(); });
     l.append(c, document.createTextNode(d.label));
     box.appendChild(l);
   });
 }
 const selCols = () => [...document.querySelectorAll('#cols input:checked')].map(c => +c.value);
 
-function draw(title, list, cols, bm){
+function draw(title, list, cols, kind){
   const S = 2, pad = 12, rowH = 30, F = 'Calibri, Carlito, Arial, sans-serif';
   const font = '14px '+F, bold = 'bold 14px '+F;
   const c = document.createElement('canvas'), x = c.getContext('2d');
-  const lab = k => bm && defs[k].label === 'Name of SO' ? 'Name of BM' : defs[k].label;
+  const lab = k => kind !== 'SO' && defs[k].label === 'Name of SO' ? 'Name of '+kind : defs[k].label;
   const hdr = ['S.No', ...cols.map(lab)];
   const nameK = defs.findIndex(d => d.label === 'Name of SO');
   const cell = (k,v) => k === nameK ? String(v).replace(SUB, '') : SUM.includes(defs[k].label) && v !== '' && !isNaN(String(v).replace(/,/g,'')) ? fmtNum(+String(v).replace(/,/g,'')) : v;
@@ -199,7 +202,7 @@ function draw(title, list, cols, bm){
   const RULES = {'First Check-in': m => m > 11*60, 'Working Time': m => m < 8*60, 'Shop Face Time': m => m < 3*60};
   const bad = list.map(r => cols.map(k => { const f = RULES[defs[k].label], m = mins(r[defs[k].idx]); return !!(f && m != null && f(m)); }));
   const allBad = list.map(r => Object.keys(RULES).every(L => { const k = defs.findIndex(d => d.label === L); const m = k < 0 ? null : mins(r[defs[k].idx]); return m != null && RULES[L](m); }));
-  const hasTot = !bm && cols.some(k => SUM.includes(defs[k].label));
+  const hasTot = list.length > 1 && cols.some(k => SUM.includes(defs[k].label));
   if (hasTot) data.push(['', ...cols.map((k,j) => j === 0 ? 'Total' : SUM.includes(defs[k].label) ? fmtNum(list.reduce((a,r) => a + (parseFloat(String(r[defs[k].idx]).replace(/,/g,'')) || 0), 0)) : '')]);
   const meas = (t,f) => { x.font = f; return x.measureText(t).width; };
   const w = hdr.map((h,j) => Math.max(meas(h,bold), ...data.map(r => meas(r[j], bold))) + 22);
@@ -251,18 +254,18 @@ function render(){
   const nameIdx = (defs.find(d => d.label === 'Name of SO') || {}).idx;
   const key = r => { let b = (r[bi] || 'No branch').toUpperCase().trim(); const m = nameIdx != null && String(r[nameIdx]).match(SUB); return m ? b+' '+m[1].toUpperCase() : b; };
   const ord = b => { const base = BRANCHES.findIndex(x => b === x || b.startsWith(x+' ')); return base < 0 ? 99 : base + (b.length > BRANCHES[base].length ? .5 : 0); };
-  [[false, 'SO report'], [true, 'BM report']].forEach(([bm, heading]) => {
+  [['SO', 'SO report'], ['ASM', 'ASM report'], ['BM', 'BM report']].forEach(([kind, heading]) => {
     const groups = new Map();
-    rows.filter(r => isBM(r) === bm).forEach(r => { const b = key(r); if (!groups.has(b)) groups.set(b, []); groups.get(b).push(r); });
+    rows.filter(r => kindOf(r) === kind).forEach(r => { const b = key(r); if (!groups.has(b)) groups.set(b, []); groups.get(b).push(r); });
     if (!groups.size) return;
     const h2 = document.createElement('h2'); h2.className = 'sec'; h2.textContent = heading; grid.appendChild(h2);
     [...groups.keys()].sort((a,c) => ord(a)-ord(c) || a.localeCompare(c)).forEach(b => {
-      const title = fmtDate(cur)+'  '+b+(bm ? '  (BM)' : '');
-      const canvas = draw(title, groups.get(b), cols, bm);
+      const title = fmtDate(cur)+'  '+b+(kind !== 'SO' ? '  ('+kind+')' : '');
+      const canvas = draw(title, groups.get(b), cols, kind);
       const card = document.createElement('div'); card.className = 'card';
       const img = document.createElement('img'); img.src = canvas.toDataURL('image/png'); img.alt = title;
       const bar = document.createElement('div'); bar.className = 'bar';
-      const name = document.createElement('b'); name.textContent = b+(bm ? ' BM' : '')+' ('+groups.get(b).length+')';
+      const name = document.createElement('b'); name.textContent = b+(kind !== 'SO' ? ' '+kind : '')+' ('+groups.get(b).length+')';
       const msg = document.createElement('div'); msg.className = 'msg';
       const say = (t, k) => { msg.textContent = t; msg.className = 'msg '+(k||''); };
       const fname = title.replace(/[^\w-]+/g,'_')+'.png';
