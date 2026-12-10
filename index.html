@@ -134,7 +134,7 @@ const SB = 'https://idldwilrbhkacucraxpk.supabase.co/rest/v1/rpc/', SBKEY = 'sb_
 const store = {get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const rpc = (fn, body) => fetch(SB+fn, {method:'POST', cache:'no-store', headers:{apikey:SBKEY, 'Content-Type':'application/json'}, body: JSON.stringify(body||{})}).then(r => { if (!r.ok) throw new Error('HTTP '+r.status); return r.json(); });
 
-const filt = {ASM: store.get('asmBranch') || 'ALL', ALL: store.get('allBranch') || 'ALL'};
+const filt = {ASM: store.get('asmBranch') || 'ALL', ALL: store.get('allBranch') || 'ALL', BM: store.get('bmBranch') || 'ALL'};
 let head = [], rows = [], defs = [], desigIdx = -1, dates = [], cur = null, sheetDays = null, sheetUrl = null;
 const norm = t => String(t).toLowerCase().replace(/[^a-z0-9()&-]+/g,' ').trim();
 const iso = d => d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -198,7 +198,7 @@ function draw(title, list, cols, kind){
   const c = document.createElement('canvas'), x = c.getContext('2d');
   // Column list for this report; the ASM (All India) report also shows Branch between State and Zone.
   const cs = cols.map(k => defs[k]);
-  if (kind === 'ASM' || kind === 'ALL') { const si = cs.findIndex(c => c.label === 'State'); cs.splice(si + 1, 0, {label: 'Branch', idx: +$('branchCol').value}); }
+  if (kind !== 'SO') { const si = cs.findIndex(c => c.label === 'State'); cs.splice(si + 1, 0, {label: 'Branch', idx: +$('branchCol').value}); }
   if (kind === 'ALL' && desigIdx >= 0) { const ni = cs.findIndex(c => c.label === 'Name of SO'); cs.splice(ni + 1, 0, {label: 'Designation', idx: desigIdx}); }
   const lab = c => c.label !== 'Name of SO' ? c.label : kind === 'ALL' ? 'Name' : kind !== 'SO' ? 'Name of '+kind : c.label;
   const hdr = ['S.No', ...cs.map(lab)];
@@ -265,10 +265,10 @@ function render(){
   const nameIdx = (defs.find(d => d.label === 'Name of SO') || {}).idx;
   const key = r => { let b = (r[bi] || 'No branch').toUpperCase().trim(); const m = nameIdx != null && String(r[nameIdx]).match(SUB); return m ? b+' '+m[1].toUpperCase() : b; };
   const ord = b => { const base = BRANCHES.findIndex(x => b === x || b.startsWith(x+' ')); return base < 0 ? 99 : base + (b.length > BRANCHES[base].length ? .5 : 0); };
-  [['ALL', 'All India sales user report'], ['SO', 'SO report (branch wise)'], ['ASM', 'ASM report'], ['BM', 'BM report']].forEach(([kind, heading]) => {
+  [['ALL', 'All India sales user report'], ['ASM', 'All India ASM report'], ['BM', 'All India BM report']].forEach(([kind, heading]) => {
     const groups = new Map();
-    const baseB = r => (r[bi] || 'No branch').toUpperCase().trim();
-    const one = kind === 'ASM' || kind === 'ALL';
+    const baseB = key; // branch, with UP WEST split into UPA / UPM
+    const one = true;
     let kindRows = rows.filter(r => kindOf(r) === (kind === 'ALL' ? 'SO' : kind));
     let sel = null;
     if (one && kindRows.length) {
@@ -277,7 +277,7 @@ function render(){
       sel = document.createElement('select'); sel.setAttribute('aria-label', heading+' branch filter'); sel.style.cssText = 'justify-self:center;grid-column:1/-1;min-width:220px';
       [['ALL', 'All India (sab branch)'], ...opts.map(o => [o, o])].forEach(([v, t]) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); });
       sel.value = filt[kind];
-      sel.addEventListener('change', () => { filt[kind] = sel.value; store.set(kind === 'ASM' ? 'asmBranch' : 'allBranch', sel.value); render(); });
+      sel.addEventListener('change', () => { filt[kind] = sel.value; store.set({ASM: 'asmBranch', ALL: 'allBranch', BM: 'bmBranch'}[kind], sel.value); render(); });
       if (filt[kind] !== 'ALL') kindRows = kindRows.filter(r => baseB(r) === filt[kind]);
     }
     if (one) kindRows.sort((a, c) => ord(key(a)) - ord(key(c)) || key(a).localeCompare(key(c)));
@@ -285,12 +285,12 @@ function render(){
     if (!groups.size) return;
     const h2 = document.createElement('h2'); h2.className = 'sec'; h2.textContent = heading; grid.appendChild(h2); if (sel) grid.appendChild(sel);
     [...groups.keys()].sort((a,c) => ord(a)-ord(c) || a.localeCompare(c)).forEach(b => {
-      const title = kind === 'ALL' ? fmtDate(cur)+'  '+(b === 'ALL INDIA' ? "ALL INDIA'S" : b)+' SALES USER PERFORMANCE REPORT' : kind === 'ASM' ? fmtDate(cur)+'  '+b+' ASM' : fmtDate(cur)+'  '+b+(kind !== 'SO' ? '  ('+kind+')' : '');
+      const title = kind === 'ALL' ? fmtDate(cur)+'  '+(b === 'ALL INDIA' ? "ALL INDIA'S" : b)+' SALES USER PERFORMANCE REPORT' : kind !== 'SO' ? fmtDate(cur)+'  '+b+' '+kind : fmtDate(cur)+'  '+b+(kind !== 'SO' ? '  ('+kind+')' : '');
       const canvas = draw(title, groups.get(b), cols, kind);
       const card = document.createElement('div'); card.className = 'card';
       const img = document.createElement('img'); img.src = canvas.toDataURL('image/png'); img.alt = title;
       const bar = document.createElement('div'); bar.className = 'bar';
-      const name = document.createElement('b'); name.textContent = (kind === 'ALL' ? b+' SALES USERS' : kind === 'ASM' ? b+' ASM' : b+(kind !== 'SO' ? ' '+kind : ''))+' ('+groups.get(b).length+')';
+      const name = document.createElement('b'); name.textContent = (kind === 'ALL' ? b+' SALES USERS' : kind !== 'SO' ? b+' '+kind : b+(kind !== 'SO' ? ' '+kind : ''))+' ('+groups.get(b).length+')';
       const msg = document.createElement('div'); msg.className = 'msg';
       const say = (t, k) => { msg.textContent = t; msg.className = 'msg '+(k||''); };
       const fname = title.replace(/[^\w-]+/g,'_')+'.png';
