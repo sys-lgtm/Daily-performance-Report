@@ -193,17 +193,19 @@ function draw(title, list, cols, kind){
   const S = 2, pad = 12, rowH = 30, F = 'Calibri, Carlito, Arial, sans-serif';
   const font = '14px '+F, bold = 'bold 14px '+F;
   const c = document.createElement('canvas'), x = c.getContext('2d');
-  const lab = k => kind !== 'SO' && defs[k].label === 'Name of SO' ? 'Name of '+kind : defs[k].label;
-  const hdr = ['S.No', ...cols.map(lab)];
-  const nameK = defs.findIndex(d => d.label === 'Name of SO');
-  const cell = (k,v) => v == null ? '' : k === nameK ? String(v).replace(SUB, '') : SUM.includes(defs[k].label) && v !== '' && !isNaN(String(v).replace(/,/g,'')) ? fmtNum(+String(v).replace(/,/g,'')) : v;
-  const data = list.map((r,n) => [String(n+1), ...cols.map(k => cell(k, r[defs[k].idx]))]);
+  // Column list for this report; the ASM (All India) report also shows Branch between State and Zone.
+  const cs = cols.map(k => defs[k]);
+  if (kind === 'ASM') { const si = cs.findIndex(c => c.label === 'State'); cs.splice(si + 1, 0, {label: 'Branch', idx: +$('branchCol').value}); }
+  const lab = c => kind !== 'SO' && c.label === 'Name of SO' ? 'Name of '+kind : c.label;
+  const hdr = ['S.No', ...cs.map(lab)];
+  const val = (c, r) => { const v = c.idx >= 0 ? r[c.idx] : null; if (v == null) return ''; if (c.label === 'Name of SO') return String(v).replace(SUB, ''); const n = String(v).replace(/,/g,''); return SUM.includes(c.label) && v !== '' && !isNaN(n) ? fmtNum(+n) : v; };
+  const data = list.map((r,n) => [String(n+1), ...cs.map(c => val(c, r))]);
   // Red rules: late check-in, short working time, short shop face time. All three on one row: whole row red.
   const RULES = {'First Check-in': m => m > 11*60, 'Working Time': m => m < 8*60, 'Shop Face Time': m => m < 3*60};
-  const bad = list.map(r => cols.map(k => { const f = RULES[defs[k].label], m = mins(r[defs[k].idx]); return !!(f && m != null && f(m)); }));
+  const bad = list.map(r => cs.map(c => { const f = RULES[c.label], m = c.idx >= 0 ? mins(r[c.idx]) : null; return !!(f && m != null && f(m)); }));
   const allBad = list.map(r => Object.keys(RULES).every(L => { const k = defs.findIndex(d => d.label === L); const m = k < 0 ? null : mins(r[defs[k].idx]); return m != null && RULES[L](m); }));
-  const hasTot = list.length > 1 && cols.some(k => SUM.includes(defs[k].label));
-  if (hasTot) data.push(['', ...cols.map((k,j) => j === 0 ? 'Total' : SUM.includes(defs[k].label) && defs[k].idx >= 0 ? fmtNum(list.reduce((a,r) => a + (parseFloat(String(r[defs[k].idx]).replace(/,/g,'')) || 0), 0)) : '')]);
+  const hasTot = list.length > 1 && cs.some(c => SUM.includes(c.label));
+  if (hasTot) data.push(['', ...cs.map((c,j) => j === 0 ? 'Total' : SUM.includes(c.label) && c.idx >= 0 ? fmtNum(list.reduce((a,r) => a + (parseFloat(String(r[c.idx]).replace(/,/g,'')) || 0), 0)) : '')]);
   const meas = (t,f) => { x.font = f; return x.measureText(t).width; };
   const w = hdr.map((h,j) => Math.max(meas(h,bold), ...data.map(r => meas(r[j], bold))) + 22);
   const tw = w.reduce((a,b) => a+b, 0), minW = meas(title, 'bold 20px '+F) + 40;
@@ -229,7 +231,10 @@ function draw(title, list, cols, kind){
       if (cb && !rowBad) { x.fillStyle = '#ffc7ce'; x.fillRect(cx, y, cw[j], rowH); }
       x.font = ri === 0 || isTot || cb || rowBad ? bold : font;
       x.fillStyle = cb ? '#c00000' : '#000';
-      x.fillText(v, cx + cw[j]/2, y + rowH/2 + 1); cx += cw[j];
+      const isText = ri > 0 && j > 0 && /[A-Za-z]/.test(v);
+      if (isText) { x.textAlign = 'left'; x.fillText(v, cx + 8, y + rowH/2 + 1); x.textAlign = 'center'; }
+      else x.fillText(v, cx + cw[j]/2, y + rowH/2 + 1);
+      cx += cw[j];
     });
     y += rowH;
   });
@@ -256,16 +261,16 @@ function render(){
   const ord = b => { const base = BRANCHES.findIndex(x => b === x || b.startsWith(x+' ')); return base < 0 ? 99 : base + (b.length > BRANCHES[base].length ? .5 : 0); };
   [['SO', 'SO report'], ['ASM', 'ASM report'], ['BM', 'BM report']].forEach(([kind, heading]) => {
     const groups = new Map();
-    rows.filter(r => kindOf(r) === kind).forEach(r => { const b = key(r); if (!groups.has(b)) groups.set(b, []); groups.get(b).push(r); });
+    rows.filter(r => kindOf(r) === kind).sort((a, c) => kind === 'ASM' ? ord(key(a)) - ord(key(c)) || key(a).localeCompare(key(c)) : 0).forEach(r => { const b = kind === 'ASM' ? 'ALL INDIA' : key(r); if (!groups.has(b)) groups.set(b, []); groups.get(b).push(r); });
     if (!groups.size) return;
     const h2 = document.createElement('h2'); h2.className = 'sec'; h2.textContent = heading; grid.appendChild(h2);
     [...groups.keys()].sort((a,c) => ord(a)-ord(c) || a.localeCompare(c)).forEach(b => {
-      const title = fmtDate(cur)+'  '+b+(kind !== 'SO' ? '  ('+kind+')' : '');
+      const title = kind === 'ASM' ? fmtDate(cur)+'  ALL INDIA ASM' : fmtDate(cur)+'  '+b+(kind !== 'SO' ? '  ('+kind+')' : '');
       const canvas = draw(title, groups.get(b), cols, kind);
       const card = document.createElement('div'); card.className = 'card';
       const img = document.createElement('img'); img.src = canvas.toDataURL('image/png'); img.alt = title;
       const bar = document.createElement('div'); bar.className = 'bar';
-      const name = document.createElement('b'); name.textContent = b+(kind !== 'SO' ? ' '+kind : '')+' ('+groups.get(b).length+')';
+      const name = document.createElement('b'); name.textContent = (kind === 'ASM' ? 'ALL INDIA ASM' : b+(kind !== 'SO' ? ' '+kind : ''))+' ('+groups.get(b).length+')';
       const msg = document.createElement('div'); msg.className = 'msg';
       const say = (t, k) => { msg.textContent = t; msg.className = 'msg '+(k||''); };
       const fname = title.replace(/[^\w-]+/g,'_')+'.png';
