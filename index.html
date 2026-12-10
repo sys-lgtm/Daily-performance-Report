@@ -44,7 +44,7 @@ button:focus-visible,.btn:focus-within,select:focus-visible,input:focus-visible,
 .note{font-size:13px;color:var(--mute);margin:0}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,600px),1fr));gap:18px;max-width:1240px;margin:0 auto}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
-.card img{width:100%;height:auto;display:block;background:#fff;border-bottom:1px solid var(--line)}
+.card img{width:100%;height:auto;display:block;background:#eef2f8;border-bottom:1px solid var(--line)}
 .bar{display:flex;flex-wrap:wrap;gap:8px;padding:12px;align-items:center}
 .bar b{flex:1 1 120px;font-size:15px}
 .msg{font-size:13px;padding:0 12px 10px;color:var(--mute);min-height:1em}
@@ -63,7 +63,7 @@ h2.sec{font:700 22px/1.2 "Red Hat Display",sans-serif;margin:8px auto 0;max-widt
 .empty{text-align:center;color:var(--mute);padding:40px 0}
 details summary{cursor:pointer;font-weight:600;min-height:32px}
 #printArea{display:none}
-@media print{body>*:not(#printArea){display:none!important}#printArea{display:block}#printArea img{width:100%;height:auto}@page{margin:8mm}}
+@media print{body>*:not(#printArea){display:none!important}#printArea{display:block}#printArea img{width:100%;height:auto;page-break-after:always;break-after:page}@page{margin:8mm}}
 </style>
 </head>
 <body>
@@ -192,65 +192,84 @@ function setupControls(){
 }
 const selCols = () => [...document.querySelectorAll('#cols input:checked')].map(c => +c.value);
 
-function draw(title, list, cols, kind){
-  const pad = 12, rowH = 30, F = 'Calibri, Carlito, Arial, sans-serif';
-  const font = '14px '+F, bold = 'bold 14px '+F;
+// Report image. Big type (readable on a phone held at arm's length), wrapped headers, HH:MM times,
+// drawn at 2x and split into pages of PAGE rows so WhatsApp's resize never makes the text tiny.
+const PAGE = 25;
+function draw(title, list, cols, kind, o){
+  o = o || {};
+  const all = o.all || list, start = o.start || 0;
+  const F = '"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+  const fBody = '500 22px '+F, fBold = '700 22px '+F, fHead = '700 19px '+F, fTitle = '800 34px '+F, fSub = '600 20px '+F, fFoot = '500 17px '+F;
+  const pad = 28, cellPad = 14, rowH = 50, headLineH = 24;
   const c = document.createElement('canvas'), x = c.getContext('2d');
-  // Column list for this report; the ASM (All India) report also shows Branch between State and Zone.
   const cs = cols.map(k => defs[k]);
   if (kind !== 'SO') { const si = cs.findIndex(c => c.label === 'State'); cs.splice(si + 1, 0, {label: 'Branch', idx: +$('branchCol').value}); }
   if (kind === 'ALL' && desigIdx >= 0) { const ni = cs.findIndex(c => c.label === 'Name of SO'); cs.splice(ni + 1, 0, {label: 'Designation', idx: desigIdx}); }
   const lab = c => c.label !== 'Name of SO' ? c.label : kind === 'ALL' ? 'Name' : kind !== 'SO' ? 'Name of '+kind : c.label;
-  const hdr = ['S.No', ...cs.map(lab)];
-  const val = (c, r) => { const v = c.idx >= 0 ? r[c.idx] : null; if (v == null) return ''; if (c.label === 'Name of SO') return String(v).replace(SUB, ''); const n = String(v).replace(/,/g,''); return SUM.includes(c.label) && v !== '' && !isNaN(n) ? fmtNum(+n) : v; };
-  const data = list.map((r,n) => [String(n+1), ...cs.map(c => val(c, r))]);
-  // Red rules: late check-in, short working time, short shop face time. All three on one row: whole row red.
+  const TIME = ['Attendance Time','First Check-in','Last Check-out','Shop Face Time','Working Time'];
+  const hhmm = v => { const m = String(v).match(/^\s*(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap]\.?m\.?)?\s*$/i); return m ? m[1].padStart(2,'0')+':'+m[2]+(m[3] ? ' '+m[3].toUpperCase() : '') : String(v); };
+  const val = (c, r) => { const v = c.idx >= 0 ? r[c.idx] : null; if (v == null || v === '') return ''; if (c.label === 'Name of SO') return String(v).replace(SUB, ''); if (TIME.includes(c.label)) return hhmm(v); const n = String(v).replace(/,/g,''); return SUM.includes(c.label) && !isNaN(n) ? fmtNum(+n) : String(v); };
   const RULES = {'First Check-in': m => m > 11*60, 'Working Time': m => m < 8*60, 'Shop Face Time': m => m < 3*60};
-  const bad = list.map(r => cs.map(c => { const f = RULES[c.label], m = c.idx >= 0 ? mins(r[c.idx]) : null; return !!(f && m != null && f(m)); }));
-  const allBad = list.map(r => Object.keys(RULES).every(L => { const k = defs.findIndex(d => d.label === L); const m = k < 0 ? null : mins(r[defs[k].idx]); return m != null && RULES[L](m); }));
-  const hasTot = list.length > 1 && cs.some(c => SUM.includes(c.label));
-  if (hasTot) data.push(['', ...cs.map((c,j) => j === 0 ? 'Total' : SUM.includes(c.label) && c.idx >= 0 ? fmtNum(list.reduce((a,r) => a + (parseFloat(String(r[c.idx]).replace(/,/g,'')) || 0), 0)) : '')]);
-  const meas = (t,f) => { x.font = f; return x.measureText(t).width; };
-  const w = hdr.map((h,j) => Math.max(meas(h,bold), ...data.map(r => meas(r[j], bold))) + 22);
-  const tw = w.reduce((a,b) => a+b, 0), minW = meas(title, 'bold 20px '+F) + 40;
-  const cw = tw < minW ? w.map(v => v*minW/tw) : w;
-  const TW = Math.max(tw, minW), W = TW + pad*2;
-  const titleH = 40, H = pad + titleH + rowH*(data.length+1) + pad;
-  // HD: draw at 3x (capped so big All India images stay under phone canvas limits).
-  const S = Math.max(1, Math.min(3, Math.sqrt(15e6 / (W*H))));
+  const isBad = (c, r) => { const f = RULES[c.label], m = c.idx >= 0 ? mins(r[c.idx]) : null; return !!(f && m != null && f(m)); };
+  const allBad = r => Object.keys(RULES).every(L => { const k = defs.findIndex(d => d.label === L); const m = k < 0 ? null : mins(r[defs[k].idx]); return m != null && RULES[L](m); });
+  const body = list.map((r, n) => ({cells: [String(start+n+1), ...cs.map(c => val(c, r))], bad: [false, ...cs.map(c => isBad(c, r))], row: allBad(r)}));
+  const showTot = o.last !== false && all.length > 1 && cs.some(c => SUM.includes(c.label));
+  const tot = showTot ? ['', ...cs.map((c,j) => j === 0 ? 'Total' : SUM.includes(c.label) && c.idx >= 0 ? fmtNum(all.reduce((a,r) => a + (parseFloat(String(r[c.idx]).replace(/,/g,'')) || 0), 0)) : '')] : null;
+  const meas = (t,f) => { x.font = f; return x.measureText(String(t)).width; };
+  const heads = ['#', ...cs.map(lab)].map(h => { const w = h.split(' '); if (w.length < 2) return [h]; let best = [h], bw = Infinity; for (let k = 1; k < w.length; k++) { const a = w.slice(0,k).join(' '), b = w.slice(k).join(' '), m = Math.max(meas(a,fHead), meas(b,fHead)); if (m < bw) { bw = m; best = [a, b]; } } return best; });
+  const headH = headLineH*2 + 22;
+  const cw = heads.map((h, j) => Math.max(...h.map(t => meas(t, fHead)), ...body.map(r => meas(r.cells[j], r.bad[j] || r.row ? fBold : fBody)), tot ? meas(tot[j], fBold) : 0) + cellPad*2);
+  const TW0 = cw.reduce((a,b) => a+b, 0);
+  const sub = (o.pages > 1 ? 'Page '+o.page+' of '+o.pages+'  •  ' : '')+all.length+(kind === 'ALL' ? ' sales users' : ' '+kind);
+  const minW = Math.max(meas(title, fTitle) + meas(sub, fSub) + 90, 900);
+  if (TW0 < minW) { const k = minW / TW0; cw.forEach((v,j) => cw[j] = v*k); }
+  const TW = Math.max(TW0, minW), W = TW + pad*2;
+  const titleH = 96, legendH = 54;
+  const nRows = body.length + (tot ? 1 : 0);
+  const H = pad + titleH + headH + rowH*nRows + legendH + pad;
+  const S = Math.max(1, Math.min(2, Math.sqrt(16e6 / (W*H))));
   c.width = Math.round(W*S); c.height = Math.round(H*S); x.scale(S,S);
-  x.fillStyle = '#fff'; x.fillRect(0,0,W,H);
-  x.textBaseline = 'middle'; x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  x.fillStyle = '#eef2f8'; x.fillRect(0,0,W,H);
+  const rr = (X,Y,w,h,r) => { x.beginPath(); x.moveTo(X+r,Y); x.arcTo(X+w,Y,X+w,Y+h,r); x.arcTo(X+w,Y+h,X,Y+h,r); x.arcTo(X,Y+h,X,Y,r); x.arcTo(X,Y,X+w,Y,r); x.closePath(); };
+  rr(pad, pad, TW, H-pad*2, 16); x.fillStyle = '#ffffff'; x.fill();
+  x.save(); rr(pad, pad, TW, H-pad*2, 16); x.clip();
   let y = pad;
-  x.fillStyle = '#c6e0b4'; x.fillRect(pad, y, TW, titleH);
-  x.fillStyle = '#000'; x.font = 'bold 20px '+F; x.fillText(title, pad + TW/2, y + titleH/2);
+  const g = x.createLinearGradient(pad, 0, pad+TW, 0); g.addColorStop(0, '#0b1f4b'); g.addColorStop(1, '#1d4aa8');
+  x.fillStyle = g; x.fillRect(pad, y, TW, titleH);
+  x.fillStyle = '#ffffff'; x.font = fTitle; x.textAlign = 'left'; x.fillText(title, pad+24, y + titleH/2);
+  x.font = fSub; x.textAlign = 'right'; x.fillStyle = '#c9d6f5'; x.fillText(sub, pad+TW-24, y + titleH/2);
   y += titleH;
-  const top = pad;
-  [hdr, ...data].forEach((r, ri) => {
-    const isTot = hasTot && ri === data.length;
-    const di = ri - 1, rowBad = di >= 0 && di < list.length && allBad[di];
-    x.fillStyle = ri === 0 ? '#ffff00' : isTot ? '#d9e1f2' : rowBad ? '#ff9b9b' : '#fff';
+  x.fillStyle = '#ffd84d'; x.fillRect(pad, y, TW, headH);
+  let cx = pad;
+  heads.forEach((h, j) => { x.fillStyle = '#1b1b1b'; x.font = fHead; x.textAlign = 'center'; const y0 = y + headH/2 - (h.length-1)*headLineH/2; h.forEach((t, li) => x.fillText(t, cx + cw[j]/2, y0 + li*headLineH)); cx += cw[j]; });
+  y += headH;
+  const rowsAll = body.map(b => ({...b, tot: false})).concat(tot ? [{cells: tot, bad: tot.map(() => false), row: false, tot: true}] : []);
+  rowsAll.forEach((r, ri) => {
+    x.fillStyle = r.tot ? '#dbe5f7' : r.row ? '#ffb3b3' : ri % 2 ? '#f6f8fc' : '#ffffff';
     x.fillRect(pad, y, TW, rowH);
     let cx = pad;
-    r.forEach((v, j) => {
-      const cb = di >= 0 && di < list.length && j > 0 && bad[di][j-1];
-      if (cb && !rowBad) { x.fillStyle = '#ffc7ce'; x.fillRect(cx, y, cw[j], rowH); }
-      x.font = ri === 0 || isTot || cb || rowBad ? bold : font;
-      x.fillStyle = cb ? '#c00000' : '#000';
-      const isText = ri > 0 && j > 0 && /[A-Za-z]/.test(v);
-      if (isText) { x.textAlign = 'left'; x.fillText(v, cx + 8, y + rowH/2 + 1); x.textAlign = 'center'; }
-      else x.fillText(v, cx + cw[j]/2, y + rowH/2 + 1);
+    r.cells.forEach((v, j) => {
+      if (r.bad[j] && !r.row) { x.fillStyle = '#ffd6dc'; x.fillRect(cx, y, cw[j], rowH); }
+      x.font = r.tot || r.bad[j] || r.row ? fBold : fBody;
+      x.fillStyle = r.bad[j] ? '#b00020' : r.row ? '#5a0000' : j === 0 ? '#6b7690' : '#111827';
+      if (j > 0 && /[A-Za-z]/.test(v)) { x.textAlign = 'left'; x.fillText(v, cx + cellPad, y + rowH/2 + 1); }
+      else { x.textAlign = 'center'; x.fillText(v, cx + cw[j]/2, y + rowH/2 + 1); }
       cx += cw[j];
     });
     y += rowH;
   });
-  x.strokeStyle = '#000'; x.lineWidth = 1;
-  x.beginPath();
-  for (let yy = top; yy <= y + .1; yy += (yy < top + titleH ? titleH : rowH)) { x.moveTo(pad, Math.round(yy)+.5); x.lineTo(pad+TW, Math.round(yy)+.5); }
-  let cx = pad;
-  [0, ...cw].forEach(v => { cx += v; x.moveTo(Math.round(cx)+.5, top+titleH); x.lineTo(Math.round(cx)+.5, y); });
-  x.moveTo(pad+.5, top); x.lineTo(pad+.5, top+titleH); x.moveTo(pad+TW-.5, top); x.lineTo(pad+TW-.5, top+titleH);
+  x.strokeStyle = '#c3cad8'; x.lineWidth = 1; x.beginPath();
+  for (let k = 0, yy = pad+titleH+headH; k <= rowsAll.length; k++, yy += rowH) { x.moveTo(pad, Math.round(yy)+.5); x.lineTo(pad+TW, Math.round(yy)+.5); }
+  cx = pad; cw.slice(0,-1).forEach(v => { cx += v; x.moveTo(Math.round(cx)+.5, pad+titleH); x.lineTo(Math.round(cx)+.5, y); });
   x.stroke();
+  x.strokeStyle = '#0b1f4b'; x.lineWidth = 2; x.beginPath(); x.moveTo(pad, pad+titleH+headH); x.lineTo(pad+TW, pad+titleH+headH); x.stroke();
+  const ly = y + legendH/2;
+  x.textAlign = 'left'; x.font = fFoot;
+  let lx = pad + 20;
+  [['#ffd6dc', 'Check-in after 11:00 / Working < 8:00 / Face time < 3:00'], ['#ffb3b3', 'All three in one row']].forEach(([col, t]) => { x.fillStyle = col; rr(lx, ly-11, 22, 22, 5); x.fill(); x.fillStyle = '#4b5568'; x.font = fFoot; x.fillText(t, lx + 32, ly + 1); lx += 32 + meas(t, fFoot) + 36; });
+  x.textAlign = 'right'; x.fillStyle = '#8a94a8'; x.font = fFoot; x.fillText('Hosper daily report', pad + TW - 20, ly + 1);
+  x.restore();
   return c;
 }
 
@@ -286,39 +305,44 @@ function render(){
     const h2 = document.createElement('h2'); h2.className = 'sec'; h2.textContent = heading; grid.appendChild(h2); if (sel) grid.appendChild(sel);
     [...groups.keys()].sort((a,c) => ord(a)-ord(c) || a.localeCompare(c)).forEach(b => {
       const title = kind === 'ALL' ? fmtDate(cur)+'  '+(b === 'ALL INDIA' ? "ALL INDIA'S" : b)+' SALES USER PERFORMANCE REPORT' : kind !== 'SO' ? fmtDate(cur)+'  '+b+' '+kind : fmtDate(cur)+'  '+b+(kind !== 'SO' ? '  ('+kind+')' : '');
-      const canvas = draw(title, groups.get(b), cols, kind);
+      const full = groups.get(b), pages = Math.ceil(full.length / PAGE);
+      const canvases = Array.from({length: pages}, (_, p) => draw(title, full.slice(p*PAGE, (p+1)*PAGE), cols, kind, {all: full, start: p*PAGE, page: p+1, pages, last: p === pages-1}));
       const card = document.createElement('div'); card.className = 'card';
-      const img = document.createElement('img'); img.src = canvas.toDataURL('image/png'); img.alt = title;
+      const imgs = canvases.map(cv => { const im = document.createElement('img'); im.src = cv.toDataURL('image/png'); im.alt = title; return im; });
       const bar = document.createElement('div'); bar.className = 'bar';
-      const name = document.createElement('b'); name.textContent = (kind === 'ALL' ? b+' SALES USERS' : kind !== 'SO' ? b+' '+kind : b+(kind !== 'SO' ? ' '+kind : ''))+' ('+groups.get(b).length+')';
+      const name = document.createElement('b'); name.textContent = (kind === 'ALL' ? b+' SALES USERS' : b+' '+kind)+' ('+full.length+')'+(pages > 1 ? ', '+pages+' images' : '');
       const msg = document.createElement('div'); msg.className = 'msg';
       const say = (t, k) => { msg.textContent = t; msg.className = 'msg '+(k||''); };
-      const fname = title.replace(/[^\w-]+/g,'_')+'.png';
-      let file = null;
-      toBlob(canvas).then(bl => { file = new File([bl], fname, {type:'image/png'}); });
-      const copy = document.createElement('button'); copy.textContent = 'Copy';
-      copy.addEventListener('click', async () => {
-        try {
-          if (!window.ClipboardItem || !navigator.clipboard?.write) throw new Error('no');
-          await navigator.clipboard.write([new ClipboardItem({'image/png': toBlob(canvas)})]);
-          say(MOBILE ? 'Copy ho gaya. Agar WhatsApp me paste na ho, to "WhatsApp pe bhejo" dabao.' : 'Copy ho gaya. Ab WhatsApp group me paste karo (Ctrl+V).', 'ok');
-        } catch (e) { say('Image copy nahi hui. "WhatsApp pe bhejo" dabao.', 'err'); }
+      const base = title.replace(/[^\w-]+/g,'_');
+      const fname = p => base + (pages > 1 ? '_p'+(p+1) : '') + '.png';
+      let files = null;
+      Promise.all(canvases.map(toBlob)).then(bl => { files = bl.map((x, p) => new File([x], fname(p), {type:'image/png'})); });
+      const copies = canvases.map((cv, p) => {
+        const copy = document.createElement('button'); copy.textContent = pages > 1 ? 'Copy '+(p+1) : 'Copy';
+        copy.addEventListener('click', async () => {
+          try {
+            if (!window.ClipboardItem || !navigator.clipboard?.write) throw new Error('no');
+            await navigator.clipboard.write([new ClipboardItem({'image/png': toBlob(cv)})]);
+            say(MOBILE ? 'Copy ho gaya. Agar WhatsApp me paste na ho, to "WhatsApp pe bhejo" dabao.' : 'Copy ho gaya. Ab WhatsApp group me paste karo (Ctrl+V).', 'ok');
+          } catch (e) { say('Image copy nahi hui. "WhatsApp pe bhejo" dabao.', 'err'); }
+        });
+        return copy;
       });
-      const share = document.createElement('button'); share.className = 'wa'; share.textContent = 'WhatsApp pe bhejo';
+      const share = document.createElement('button'); share.className = 'wa'; share.textContent = 'WhatsApp pe bhejo'+(pages > 1 ? ' ('+pages+' images)' : '');
       share.addEventListener('click', async () => {
         try {
-          const f = file || new File([await toBlob(canvas)], fname, {type:'image/png'});
-          if (!navigator.canShare?.({files:[f]})) throw new Error('no');
-          await navigator.share({files:[f]});
+          const f = files || (await Promise.all(canvases.map(toBlob))).map((x, p) => new File([x], fname(p), {type:'image/png'}));
+          if (!navigator.canShare?.({files: f})) throw new Error('no');
+          await navigator.share({files: f});
           say('Bhej diya.', 'ok');
         } catch (e) { if (e.name !== 'AbortError') say(MOBILE ? 'Share nahi khula. Download dabao, phir WhatsApp me gallery se image bhejo.' : 'Computer par Copy dabao aur WhatsApp Web me Ctrl+V karo.', 'err'); }
       });
       const pr = document.createElement('button'); pr.textContent = 'Print';
-      pr.addEventListener('click', () => { const pa = $('printArea'); pa.innerHTML = ''; const im = document.createElement('img'); im.src = img.src; im.alt = title; pa.appendChild(im); setTimeout(() => window.print(), 100); });
+      pr.addEventListener('click', () => { const pa = $('printArea'); pa.innerHTML = ''; imgs.forEach(src => { const im = document.createElement('img'); im.src = src.src; im.alt = title; pa.appendChild(im); }); setTimeout(() => window.print(), 100); });
       const dl = document.createElement('button'); dl.textContent = 'Download';
-      dl.addEventListener('click', () => { const a = document.createElement('a'); a.href = img.src; a.download = fname; document.body.appendChild(a); a.click(); a.remove(); });
-      if (MOBILE) { bar.append(name, share, copy, pr, dl); } else { copy.className = 'primary'; bar.append(name, copy, share, pr, dl); }
-      card.append(img, bar, msg);
+      dl.addEventListener('click', () => { imgs.forEach((im, p) => setTimeout(() => { const a = document.createElement('a'); a.href = im.src; a.download = fname(p); document.body.appendChild(a); a.click(); a.remove(); }, p*400)); });
+      if (MOBILE) { bar.append(name, share, ...copies, pr, dl); } else { copies.forEach(c => c.className = 'primary'); bar.append(name, ...copies, share, pr, dl); }
+      card.append(...imgs, bar, msg);
       grid.appendChild(card);
     });
   });
